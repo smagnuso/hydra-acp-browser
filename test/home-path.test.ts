@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { homedir } from "node:os";
-import { expandTilde } from "../src/util/home-path.js";
+import { expandTilde, shortenHome } from "../src/util/home-path.js";
 import { expandHome } from "../src/util/paths.js";
 import { expandHome as expandSessionCwd } from "../src/server/routes-sessions.js";
 
@@ -47,4 +47,14 @@ test("routes-sessions expandHome: handles ~, ~/ and ~\\ and leaves ~foo", () => 
   assert.equal(expandSessionCwd("~/proj"), home + "/proj");
   assert.equal(expandSessionCwd("~\\proj"), home + "\\proj");
   assert.equal(expandSessionCwd("~foo"), "~foo");
+});
+
+test("shortenHome: abbreviates paths under home on posix", () => {
+  assert.equal(shortenHome("/home/u", posixHome, "linux"), "~");
+  assert.equal(shortenHome("/home/u/.hydra-acp/tls/cert.pem", posixHome, "linux"), "~/.hydra-acp/tls/cert.pem");
+  assert.equal(shortenHome("/home/user2/x", posixHome, "linux"), "/home/user2/x");
+});
+
+test("shortenHome: leaves Windows paths whole", () => {
+  assert.equal(shortenHome("C:\\Users\\u\\x", winHome, "win32"), "C:\\Users\\u\\x");
 });

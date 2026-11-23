@@ -8,3 +8,18 @@ export function expandTilde(p: string, home: string): string {
   }
   return p;
 }
+
+// Inverse of expandTilde for writing config. Skipped on Windows, where
+// "~" is only expanded by PowerShell and full paths are what tools accept.
+export function shortenHome(p: string, home: string, platform: string = process.platform): string {
+  if (platform === "win32" || !home) {
+    return p;
+  }
+  if (p === home) {
+    return "~";
+  }
+  if (p.startsWith(home + "/")) {
+    return "~" + p.slice(home.length);
+  }
+  return p;
+}

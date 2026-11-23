@@ -1,8 +1,9 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
-import { userInfo } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { createInterface } from "node:readline";
 import { delimiter, join, resolve } from "node:path";
+import { shortenHome } from "../util/home-path.js";
 import { paths } from "../util/paths.js";
 import { resolveSpawnTarget, type ResolveDeps } from "../util/windows-command.js";
 import { certChmodWarning, confWrittenNote, permissionAdvice, type Platform } from "./platform-hints.js";
@@ -261,8 +262,8 @@ function step3WriteConfig(args: {
   // the link file and shows for `hydra-acp-browser url` — no separate
   // BROWSER_ALLOWED_HOSTS entry needed for the same value.
   writeConf(CONF_PATH, {
-    BROWSER_TLS_CERT: args.certPath,
-    BROWSER_TLS_KEY: args.keyPath,
+    BROWSER_TLS_CERT: shortenHome(args.certPath, homedir()),
+    BROWSER_TLS_KEY: shortenHome(args.keyPath, homedir()),
     BROWSER_HOST: alreadyBoundEverywhere ? undefined : args.tailscaleIp,
     BROWSER_PREFERRED_HOST: args.dnsName,
   });
