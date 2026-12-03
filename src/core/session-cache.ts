@@ -45,6 +45,10 @@ const DB_VERSION = 1;
 const STORE = "cache";
 const RECORD_KEY = "sessions";
 const FLUSH_DEBOUNCE_MS = 2000;
+// Bump when CachedSessionInfo gains a field. A cold row is only refreshed
+// when its record changes, so rows cached without the field would keep
+// lacking it; a record from another schema is dropped for a full poll.
+const SCHEMA = 2;
 
 // The subset of SessionInfo the session-list card (views.ts) actually
 // renders. Pick<> rather than a hand-copied interface so this can't
@@ -59,6 +63,7 @@ export type CachedSessionInfo = Pick<
   | "status"
   | "busy"
   | "awaitingInput"
+  | "unread"
   | "priority"
   | "importedFromMachine"
   | "upstreamSessionId"
@@ -69,6 +74,7 @@ export type CachedSessionInfo = Pick<
 
 interface CacheRecord {
   key: typeof RECORD_KEY;
+  schema?: number;
   sessions: CachedSessionInfo[];
   cursor: number;
 }
@@ -107,6 +113,7 @@ export function trimForCache(sessions: SessionInfo[]): CachedSessionInfo[] {
       status: wasWarm ? "cold" : s.status,
       busy: wasWarm ? false : s.busy,
       awaitingInput: s.awaitingInput,
+      unread: s.unread,
       priority: s.priority,
       importedFromMachine: s.importedFromMachine,
       upstreamSessionId: s.upstreamSessionId,
@@ -164,7 +171,12 @@ export async function loadPersistedSessionCache(): Promise<
     const req = tx.objectStore(STORE).get(RECORD_KEY);
     req.onsuccess = () => {
       const rec = req.result as CacheRecord | undefined;
-      if (!rec || !Array.isArray(rec.sessions) || typeof rec.cursor !== "number") {
+      if (
+        !rec ||
+        rec.schema !== SCHEMA ||
+        !Array.isArray(rec.sessions) ||
+        typeof rec.cursor !== "number"
+      ) {
         resolve(null);
         return;
       }
@@ -226,6 +238,7 @@ async function flushPending(): Promise<void> {
   if (!db) return;
   const rec: CacheRecord = {
     key: RECORD_KEY,
+    schema: SCHEMA,
     sessions: trimForCache(sortForCache(write.sessions)),
     cursor: write.cursor,
   };
