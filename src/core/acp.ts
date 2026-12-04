@@ -4,11 +4,12 @@
 
 import { parsePermissionRequest } from "./permission.js";
 import { parseElicitationRequest } from "./elicitation.js";
-import { state, setState, notifyChange } from "./state.js";
+import { state, setState, notifyChange, markRailDirty } from "./state.js";
 import { markOpenChatRead } from "./read-state.js";
 import { contentToText } from "./markdown.js";
 import { extractEditDiff, extractPatchDiffs } from "./edit-diff.js";
 import { refreshDiffIfOpen } from "./diff.js";
+import { adoptSessionCwd } from "./session-cwd.js";
 import { queueFrameForCache } from "./history-cache.js";
 import type {
   ArmedTask,
@@ -1947,6 +1948,24 @@ function onCompactionUpdate(update: AnyRecord): void {
   }
 }
 
+// session/update kind "_hydra_workspace": the daemon's only signal that a
+// session's cwd changed. Only the terminal phases carry the new cwd; the
+// session list catches up on its own, this just gets there first.
+function onWorkspaceUpdate(update: AnyRecord): void {
+  const c = state.current;
+  if (!c) return;
+  const phase = update.phase;
+  if (phase !== "entered" && phase !== "left" && phase !== "moved") return;
+  if (typeof update.cwd !== "string") return;
+  adoptSessionCwd(c, update.cwd);
+  const row = state.sessions.find((s) => s.sessionId === c.sessionId);
+  if (row && row.cwd !== update.cwd) {
+    row.cwd = update.cwd;
+    markRailDirty();
+    notifyChange();
+  }
+}
+
 // hydra-acp/prompt/amended is the M1→M2 linkage event. We may have
 // already tagged the pair via the amending _meta hint on M2's
 // prompt_queue_added, but this notification is the authoritative
@@ -2459,6 +2478,9 @@ export function handleNotification(frame: JsonRpcFrame, fromCache = false): void
       break;
     case "_hydra_compaction":
       onCompactionUpdate(update);
+      break;
+    case "_hydra_workspace":
+      onWorkspaceUpdate(update);
       break;
     default:
       // Unknown but harmless; ignore.

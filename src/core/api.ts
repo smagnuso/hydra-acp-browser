@@ -10,6 +10,7 @@ import { mergeSessionStreamFrame, runSessionStream } from "./session-stream.js";
 import type { SessionListPage } from "./session-merge.js";
 import { loadPersistedSessionCache, queueSessionCacheWrite } from "./session-cache.js";
 import type { SessionInfo } from "./types.js";
+import { adoptSessionCwd } from "./session-cwd.js";
 
 // `timeoutMs` guards against a request that never settles. A bare fetch
 // has no timeout: if the connection stalls (a cell/wifi handoff, the tab
@@ -235,6 +236,7 @@ function landCurrentSession(sessionId: string, row: SessionInfo): void {
     return;
   }
   reattachIfWarmedElsewhere(live);
+  adoptSessionCwd(state.current, live.cwd);
   // This is what makes deep-link reloads eventually pick up the real
   // session title.
   const fp = `${live.title}|${live.cwd}|${live.agentId}|${live.currentModel}|${live.workspace?.label}|${live.workspace?.vcs?.branch}|${live.workspace?.clean}`;
@@ -272,14 +274,10 @@ function landSessions(newSessions: SessionInfo[]): void {
     if (live) {
       // openChat can only read cwd out of whatever session list was
       // already loaded, so a deep link (or any load that opens a chat
-      // before the first poll lands) leaves it empty for the life of
-      // that ChatState — nothing else ever set it. Everything building
-      // an absolute path off it was quietly wrong in that state:
-      // "copy path" yielded /src/foo.ts, and a file link couldn't tell
-      // an in-project path from an outside one.
-      if (!state.current.cwd && live.cwd) {
-        state.current.cwd = live.cwd;
-      }
+      // before the first poll lands) leaves it empty. It also has to
+      // follow a session that changed directory (`/hydra cd`, workspace
+      // enter/leave), or every path built off it points at the old tree.
+      adoptSessionCwd(state.current, live.cwd);
       reattachIfWarmedElsewhere(live);
     }
   }
