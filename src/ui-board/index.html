@@ -6,9 +6,9 @@
 <meta name="color-scheme" content="dark light">
 <title>Hydra board</title>
 <style nonce="__CSP_NONCE__">
-:root { --bg:#0e1116; --card:#171c26; --line:#2b3346; --fg:#d6deeb; --dim:#8b95a8; --accent:#6ea8fe; --warn:#e8a33d; --good:#4cb58a; --bad:#e0645c; --code:#0b0e13; }
+:root { --bg:#0e1116; --card:#171c26; --line:#2b3346; --fg:#d6deeb; --dim:#8b95a8; --accent:#6ea8fe; --warn:#e8a33d; --busy:#e8c547; --good:#4cb58a; --bad:#e0645c; --code:#0b0e13; }
 html[data-theme="light"] {
-  --bg:#f6f7f9; --card:#fff; --line:#d9dde3; --fg:#1b1f27; --dim:#667085; --accent:#2563eb; --warn:#b7791f; --good:#1f9d6a; --bad:#c0392b; --code:#f0f2f5; color-scheme: light;
+  --bg:#f6f7f9; --card:#fff; --line:#d9dde3; --fg:#1b1f27; --dim:#667085; --accent:#2563eb; --warn:#b7791f; --busy:#b58900; --good:#1f9d6a; --bad:#c0392b; --code:#f0f2f5; color-scheme: light;
 }
 html[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
@@ -52,15 +52,15 @@ h2 .n.i { background: none; color: var(--dim); font-weight: 400; padding: 0; }
 .t { font-weight: 600; overflow-wrap: anywhere; }
 .sub { color: var(--dim); font-size: .8rem; }
 .host { color: var(--accent); font-size: .75rem; margin-left: .4rem; }
-.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: .4rem; background: var(--accent); }
-.dot.live { animation: pulse 1.2s ease-in-out infinite; box-shadow: 0 0 0 0 var(--accent); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: .4rem; background: var(--busy); }
+.dot.live { animation: pulse 1.2s ease-in-out infinite; box-shadow: 0 0 0 0 var(--busy); }
 .dot.wait { background: var(--warn); }
 @keyframes pulse {
   0%, 100% { opacity: .45; transform: scale(.8); }
   50% { opacity: 1; transform: scale(1.25); }
 }
 .bar { position: relative; height: 3px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: .55rem; }
-.bar::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 38%; background: var(--accent); border-radius: 3px; animation: slide 1.5s ease-in-out infinite; animation-delay: var(--phase, 0ms); }
+.bar::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 38%; background: var(--busy); border-radius: 3px; animation: slide 1.5s ease-in-out infinite; animation-delay: var(--phase, 0ms); }
 .bar.wait::after { background: var(--warn); }
 @keyframes slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(290%); } }
 @media (prefers-reduced-motion: reduce) {
