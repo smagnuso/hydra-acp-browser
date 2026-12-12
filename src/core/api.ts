@@ -11,6 +11,7 @@ import type { SessionListPage } from "./session-merge.js";
 import { loadPersistedSessionCache, queueSessionCacheWrite } from "./session-cache.js";
 import type { SessionInfo } from "./types.js";
 import { adoptSessionCwd } from "./session-cwd.js";
+import { clientLog } from "./client-log.js";
 
 // `timeoutMs` guards against a request that never settles. A bare fetch
 // has no timeout: if the connection stalls (a cell/wifi handoff, the tab
@@ -303,6 +304,26 @@ function landSessions(newSessions: SessionInfo[]): void {
   notifyChange();
 }
 
+// A poll finding a row idle that the list still showed busy means the stream
+// missed (or we dropped) the turn's end. Logged with what could explain it,
+// so a "list says busy after the turn ended" report names its cause.
+function logHealedBusy(before: SessionInfo[], polled: SessionInfo[]): void {
+  for (const row of polled) {
+    if (row.busy === true) {
+      continue;
+    }
+    const was = before.find((s) => s.sessionId === row.sessionId);
+    if (was?.busy !== true) {
+      continue;
+    }
+    const sinceFrame = lastFrameAt === 0 ? "never" : `${Math.round((Date.now() - lastFrameAt) / 1000)}s`;
+    clientLog(
+      `list: poll healed stale busy ${row.sessionId} streamHealthy=${streamHealthy} lastFrame=${sinceFrame} ` +
+        `droppedFrames=${droppedFrames} view=${state.view} wide=${uiHooks.isWideLayout()} typing=${uiHooks.isActivelyTyping()}`,
+    );
+  }
+}
+
 async function pollAllSessions(): Promise<void> {
   try {
     // Daemon's default `/v1/sessions` view already excludes one-shot
@@ -328,6 +349,7 @@ async function pollAllSessions(): Promise<void> {
       removed: data.removed ?? [],
       cursor: data.cursor ?? 0,
     };
+    logHealedBusy(state.sessions as SessionInfo[], page.sessions);
     const newSessions = (
       mergeSessionListPage(state.sessions, page, incremental) as SessionInfo[]
     ).map(suppressStaleWarmth) as never;
@@ -364,6 +386,11 @@ const STREAM_RETRY_MS = 300;
 // With the stream up the poll only backstops it: 15 ticks of 2s.
 const STREAM_BACKSTOP_TICKS = 15;
 let backstopTicks = 0;
+// Stream frames discarded while a narrow chat view hid the list, and when
+// the last frame arrived; both only feed the "stale list" diagnostics.
+let droppedFrames = 0;
+let lastFrameAt = 0;
+let wasFullList = true;
 
 // pollSessions only reads the full list outside a narrow chat view; in one
 // it polls the single open session, which the stream does not replace.
@@ -377,6 +404,7 @@ function flushStreamFrames(): void {
     return;
   }
   if (!fullListInUse()) {
+    droppedFrames += streamFrames.length;
     streamFrames = [];
     return;
   }
@@ -413,8 +441,10 @@ function startSessionStream(): void {
   void runSessionStream({
     signal: abort.signal,
     initialCursor: sessionCursor,
+    onStall: () => clientLog("list: stream stalled, reconnecting"),
     onFrame: (frame) => {
       streamHealthy = true;
+      lastFrameAt = Date.now();
       streamFrames.push(frame);
       if (streamFlushTimer === null) {
         streamFlushTimer = setTimeout(flushStreamFrames, 0);
@@ -463,6 +493,7 @@ function syncCurrentStream(): void {
     path: `/api/sessions/${encodeURIComponent(want)}/stream`,
     resumable: false,
     signal: abort.signal,
+    onStall: () => clientLog("list: open session stream stalled, reconnecting"),
     onFrame: (frame) => {
       currentStreamHealthy = true;
       const row = frame.sessions[0];
@@ -485,7 +516,19 @@ export function startPolling(): void {
   void pollSessions();
   pollTimer = setInterval(() => {
     syncCurrentStream();
-    if (fullListInUse()) {
+    const full = fullListInUse();
+    const returned = full && !wasFullList;
+    wasFullList = full;
+    if (returned) {
+      // Frames that arrived while the list was hidden were dropped, so the
+      // rows are stale now; don't wait out the backstop to refresh them.
+      clientLog(`list: back to the full list, ${droppedFrames} frames were dropped meanwhile`);
+      droppedFrames = 0;
+      backstopTicks = 0;
+      void pollSessions();
+      return;
+    }
+    if (full) {
       if (streamHealthy && ++backstopTicks % STREAM_BACKSTOP_TICKS !== 0) {
         return;
       }

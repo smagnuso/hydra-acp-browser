@@ -61,6 +61,23 @@ function toPage(raw: unknown): SessionListPage {
 }
 
 const BACKOFF_MS = [1_000, 2_000, 5_000, 15_000];
+export const STREAM_IDLE_TIMEOUT_MS = 45_000;
+
+async function readOrStall(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  idleMs: number,
+): Promise<ReadableStreamReadResult<Uint8Array> | "stalled"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stalled = new Promise<"stalled">((resolve) => {
+    timer = setTimeout(() => resolve("stalled"), idleMs);
+    (timer as { unref?: () => void }).unref?.();
+  });
+  try {
+    return await Promise.race([reader.read(), stalled]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export interface SessionStreamOptions {
   signal: AbortSignal;
@@ -72,6 +89,11 @@ export interface SessionStreamOptions {
   // whole list, which would duplicate what the caller just fetched.
   initialCursor?: number;
   onFrame: (frame: SessionListPage) => void;
+  // The daemon pings every 20s, so this long with no bytes at all means the
+  // connection is half-open (a phone that slept, a network handoff) and a
+  // read would otherwise wait forever.
+  idleTimeoutMs?: number;
+  onStall?: () => void;
   // Called when the connection drops, before the reconnect wait, so the
   // caller can go back to polling for the gap.
   onDisconnect?: () => void;
@@ -106,6 +128,7 @@ export async function runSessionStream(
 ): Promise<"unsupported" | "aborted"> {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const sleep = opts.sleep ?? sleepUnlessAborted;
+  const idleMs = opts.idleTimeoutMs ?? STREAM_IDLE_TIMEOUT_MS;
   let cursor: number | undefined = opts.initialCursor;
   let failures = 0;
   while (!opts.signal.aborted) {
@@ -130,7 +153,12 @@ export async function runSessionStream(
       const decoder = new TextDecoder();
       let buffer = "";
       for (;;) {
-        const chunk = await reader.read();
+        const chunk = await readOrStall(reader, idleMs);
+        if (chunk === "stalled") {
+          opts.onStall?.();
+          void reader.cancel().catch(() => undefined);
+          break;
+        }
         if (chunk.done) {
           break;
         }

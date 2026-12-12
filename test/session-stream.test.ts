@@ -184,3 +184,43 @@ test("runSessionStream can follow one session's stream, which has no cursor to r
   });
   assert.deepEqual(urls, ["/api/sessions/abc/stream", "/api/sessions/abc/stream"]);
 });
+
+test("runSessionStream drops a stream that goes silent and reconnects from the cursor", async () => {
+  const abort = new AbortController();
+  const urls: string[] = [];
+  let call = 0;
+  const fetchImpl = async (url: string): Promise<Response> => {
+    urls.push(url);
+    call++;
+    if (call === 1) {
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(sse({ sessions: [], removed: [], cursor: 4 })));
+        },
+      });
+      return new Response(body, { status: 200 });
+    }
+    return streamResponse([sse({ sessions: [], removed: [], cursor: 6 })]);
+  };
+  let stalls = 0;
+  const disconnects: number[] = [];
+  let seen = 0;
+  await runSessionStream({
+    signal: abort.signal,
+    fetchImpl: fetchImpl as unknown as typeof fetch,
+    sleep: async () => undefined,
+    idleTimeoutMs: 30,
+    onStall: () => stalls++,
+    onDisconnect: () => disconnects.push(1),
+    onFrame: () => {
+      seen++;
+      if (seen === 2) {
+        abort.abort();
+      }
+    },
+  });
+  assert.equal(stalls, 1);
+  assert.equal(urls[1], "/api/sessions/stream?since=4");
+  assert.ok(disconnects.length >= 1);
+});
