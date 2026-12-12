@@ -24,6 +24,7 @@ import { resetCachedSession } from "./history-cache.js";
 import { cancelAllQueued, flushOfflineQueue } from "./queue.js";
 import { parseArmedTaskList } from "./acp.js";
 import { getPushEndpoint, tabIsHidden } from "./notifications.js";
+import { notePresenceSent, presenceLeaseMs, setPresenceReporter } from "./read-state.js";
 import type { ChatState, PermissionEntry } from "./types.js";
 
 interface JsonRpcFrame {
@@ -66,6 +67,15 @@ export function notify(method: string, params: unknown): void {
 // until told otherwise.
 export function reportVisibility(): void {
   notify("bridge/visibility", { visible: !tabIsHidden() });
+}
+
+// Tells the daemon (through the bridge) how long a person stays behind this
+// tab, so a question no client can show waits for one instead of being
+// dropped. Resent when input extends the lease and on focus/visibility.
+export function reportPresence(): void {
+  const span = presenceLeaseMs();
+  notePresenceSent(span);
+  notify("bridge/presence", { presentForMs: span });
 }
 
 // Tells the bridge (server-side, this connection only — see ws-bridge.ts's
@@ -342,6 +352,8 @@ export function handleFrame(frame: JsonRpcFrame): void {
     // measurement — send the real state now that there's a connection
     // to send it on.
     reportVisibility();
+    setPresenceReporter(reportPresence);
+    reportPresence();
     // Same idea, for this device's push subscription — a fresh
     // connection doesn't know it yet either.
     reportPushEndpoint();

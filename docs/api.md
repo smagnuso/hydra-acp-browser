@@ -118,6 +118,7 @@ Local notifications handled by the bridge:
 | --- | --- | --- |
 | `bridge/ping` | `{}` | Heartbeat; the bridge replies `bridge/pong` immediately. Detects a dead browser-to-extension leg. |
 | `bridge/visibility` | `{visible: boolean}` | Lets turn-end pushes be skipped when the answer is on screen. |
+| `bridge/presence` | `{presentForMs: number \| null}` | Lease that a person is behind this tab (null = away). Relayed to the daemon as `hydra-acp/session/presence` so a form no client can show is held instead of cancelled. |
 | `bridge/push-endpoint` | `{endpoint: string \| null}` | Targets turn-end pushes at this device. |
 
 ### Reconnect

@@ -304,6 +304,8 @@ function handleConnection(
   // writable attach (see escalateFromReadonly), which is the point a
   // resurrect is actually warranted.
   let readonlyMode = false;
+  // Latest presence lease from the page, resent once the handshake finishes.
+  let presentForMs: number | null = null;
   // Highest replay cursor delivered to the browser so far. Used by
   // escalateFromReadonly to ask for a delta instead of a second full
   // replay when upgrading off the readonly viewer attach.
@@ -817,6 +819,15 @@ function handleConnection(
       ownPushEndpoint = typeof params.endpoint === "string" ? params.endpoint : undefined;
       return;
     }
+    // Local-only lease (see read-state.ts's presenceLeaseMs): a person is
+    // behind this tab for the next presentForMs. Relayed to the daemon so
+    // it can tell a held question from one nobody could see.
+    if (isNotification(parsed) && parsed.method === "bridge/presence") {
+      const ms = (parsed.params as { presentForMs?: unknown } | undefined)?.presentForMs;
+      presentForMs = typeof ms === "number" && Number.isFinite(ms) ? ms : null;
+      sendPresence();
+      return;
+    }
     // Application-level heartbeat (see bridge.ts's sendPing). Local-only,
     // like bridge/visibility above — answering here, immediately, rather
     // than round-tripping through the daemon is the whole point: it's
@@ -841,6 +852,15 @@ function handleConnection(
 
   upstream.start();
 
+  function sendPresence(): void {
+    if (!upstreamReady || readonlyMode) {
+      return;
+    }
+    void upstream
+      .request("hydra-acp/session/presence", { sessionId, presentForMs })
+      .catch(() => undefined);
+  }
+
   function handleBrowserFrame(msg: JsonRpcMessage): void {
     if (!upstreamReady) {
       browserBuffer.push(msg);
@@ -861,6 +881,9 @@ function handleConnection(
         void escalateFromReadonly()
           .then(() => {
             upstreamReady = true;
+            if (presentForMs !== null) {
+              sendPresence();
+            }
             while (browserBuffer.length > 0) {
               handleBrowserFrame(browserBuffer.shift()!);
             }
@@ -1165,6 +1188,9 @@ function handleConnection(
     });
     upstreamReady = true;
     flushDeferredUpstreamRequests();
+    if (presentForMs !== null) {
+      sendPresence();
+    }
     while (browserBuffer.length > 0) {
       const next = browserBuffer.shift()!;
       // Route back through handleBrowserFrame, not forwardBrowserFrame

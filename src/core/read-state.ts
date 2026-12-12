@@ -34,6 +34,45 @@ export function markOpenChatRead(): void {
   }, DEBOUNCE_MS);
 }
 
+// Without an idle limit a lease still has to lapse, so an abandoned tab stops counting.
+const UNLIMITED_IDLE_LEASE_MS = 120_000;
+let reportPresence: (() => void) | undefined;
+let presenceSentUntil = 0;
+let presenceSentSpan = 0;
+
+// Installed by the bridge, which owns the socket the lease travels on.
+export function setPresenceReporter(fn: () => void): void {
+  reportPresence = fn;
+}
+
+// How long from now a person stays behind this tab, or null when away (not
+// the open chat, hidden, unfocused or idle). The daemon expires it on its
+// own, so going idle needs no message.
+export function presenceLeaseMs(now = Date.now()): number | null {
+  if (state.view !== "chat" || platform.pageVisibility() !== "visible" || !platform.pageHasFocus()) {
+    return null;
+  }
+  const idleMs = state.readIdleSeconds * 1000;
+  if (idleMs <= 0) {
+    return UNLIMITED_IDLE_LEASE_MS;
+  }
+  const left = lastInputAt + idleMs - now;
+  return left > 0 ? left : null;
+}
+
+export function notePresenceSent(span: number | null, now = Date.now()): void {
+  presenceSentSpan = span ?? 0;
+  presenceSentUntil = span === null ? 0 : now + span;
+}
+
+// Input keeps the lease alive; resend only once half of it is used up.
+function refreshPresence(now: number): void {
+  if (presenceSentUntil - now > presenceSentSpan / 2) {
+    return;
+  }
+  reportPresence?.();
+}
+
 function isIdle(now = Date.now()): boolean {
   const idleMs = state.readIdleSeconds * 1000;
   return idleMs > 0 && now - lastInputAt > idleMs;
@@ -51,6 +90,7 @@ function noteInput(): void {
   if (wasIdle) {
     markOpenChatRead();
   }
+  refreshPresence(now);
 }
 
 export function initReadTracking(): void {
@@ -58,11 +98,14 @@ export function initReadTracking(): void {
   platform.onWindowFocus(() => {
     lastInputAt = Date.now();
     markOpenChatRead();
+    reportPresence?.();
   });
+  platform.onWindowBlur(() => reportPresence?.());
   platform.onVisibilityChange(() => {
     if (platform.pageVisibility() === "visible" && platform.pageHasFocus()) {
       lastInputAt = Date.now();
     }
+    reportPresence?.();
   });
 }
 
