@@ -5942,7 +5942,7 @@ function renderFileOverlay(c: ChatState): Node {
         el(
           "span",
           { class: "crumb", ...tapHandler(() => togglePreviewRaw()) },
-          showRendered ? "view source" : "view rendered",
+          showRendered ? "view source" : windowed && !fo.previewRaw ? "too large to render" : "view rendered",
         ),
       );
     }

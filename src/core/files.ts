@@ -25,6 +25,10 @@ const MAX_RENDERED_LINES = 1500;
 // server's own locate behaviour.
 const WINDOW_LEAD_LINES = 200;
 
+// Rendered markdown needs the whole file in hand, so ask for the
+// server's largest window rather than its 500-line default.
+const MARKDOWN_WINDOW_LINES = 4000;
+
 export function windowStartFor(line: number): number {
   return Math.max(1, line - WINDOW_LEAD_LINES);
 }
@@ -203,6 +207,9 @@ export async function restoreFileView(
             // a large file lands on its lines rather than its first page.
             ...(locate ? { locate: locate.anchor } : {}),
             ...(locate || scrollToLine === undefined ? {} : { fromLine: windowStartFor(scrollToLine) }),
+            ...(isMarkdownPath(previewPath) && !locate && scrollToLine === undefined
+              ? { lineCount: MARKDOWN_WINDOW_LINES }
+              : {}),
           }),
         }),
   ]);
@@ -299,10 +306,40 @@ export function editAnchorForToolCall(c: ChatState, toolCallId: string): EditAnc
   return undefined;
 }
 
-export function togglePreviewRaw(): void {
-  const fo = state.current?.fileOverlay;
-  if (!fo) return;
+export async function togglePreviewRaw(): Promise<void> {
+  const c = state.current;
+  const fo = c?.fileOverlay;
+  if (!c || !fo) return;
   fo.previewRaw = !fo.previewRaw;
+  const pv = fo.preview;
+  const windowed = pv && "content" in pv && (pv.fromLine > 1 || pv.hasMore);
+  if (fo.previewRaw || !pv || !("content" in pv) || !windowed || !isMarkdownPath(pv.path)) {
+    notifyChange();
+    return;
+  }
+  // Rendering needs the whole file, so reload it from the top.
+  notifyChange();
+  try {
+    const data = await api<ReadWindow>("/api/files/read", {
+      method: "POST",
+      body: JSON.stringify({
+        sessionId: c.sessionId,
+        path: pv.path,
+        fromLine: 1,
+        lineCount: MARKDOWN_WINDOW_LINES,
+      }),
+    });
+    if (state.current !== c || c.fileOverlay !== fo || fo.preview !== pv) return;
+    fo.preview = {
+      path: pv.path,
+      content: data.content,
+      fromLine: data.fromLine ?? 1,
+      hasMore: data.hasMore ?? false,
+    };
+  } catch (err) {
+    if (state.current !== c || c.fileOverlay !== fo) return;
+    fo.err = (err as Error).message;
+  }
   notifyChange();
 }
 
