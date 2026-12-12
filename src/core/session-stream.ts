@@ -70,7 +70,6 @@ async function readOrStall(
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stalled = new Promise<"stalled">((resolve) => {
     timer = setTimeout(() => resolve("stalled"), idleMs);
-    (timer as { unref?: () => void }).unref?.();
   });
   try {
     return await Promise.race([reader.read(), stalled]);
