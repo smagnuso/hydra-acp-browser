@@ -54,6 +54,7 @@ your `index.html`. `/login` (form POST, `password`, optional `next`) and
 | `GET /api/sessions/:id/uncommitted` | Working-tree changes under the session's cwd from `git diff HEAD` plus untracked files (`{repo, files:[{path, created, deleted?, omitted?, hunks:[{oldText,newText}]}], truncated?}`). Sees shell edits the session diff cannot. 400 for a session on another machine. |
 | `POST /api/sessions` | Create. `{cwd, agent?, remote?, ...}`; 201 with the session. `cwd` required unless `remote`. |
 | `POST /api/kill` | `{sessionId}`; 204. |
+| `POST /api/compact` | `{sessionId}`; 202 `{scheduled: true}`. Fire-and-forget; progress arrives as compaction updates. |
 | `PATCH /api/sessions/:id/priority` | `{priority: positive int or null}`; 204. |
 | `GET /api/sessions/:id/export` | Bundle download. |
 | `POST /api/sessions/import` | `{bundle}`. |

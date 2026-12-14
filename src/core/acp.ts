@@ -1921,6 +1921,7 @@ export function parseArmedTaskList(raw: unknown): ArmedTask[] | undefined {
 function onCompactionUpdate(update: AnyRecord): void {
   if (!state.current) return;
   const phase = typeof update.phase === "string" ? update.phase : "";
+  state.current.compactionOptimistic = undefined;
   switch (phase) {
     case "started":
     case "iteration":

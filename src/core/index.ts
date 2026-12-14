@@ -32,7 +32,6 @@ export {
   amendPrompt,
   sendCancel,
   sendWorkspaceCommand,
-  sendCompactCommand,
   sendSetMode,
   sendSetModel,
   sendSetConfigOption,
@@ -45,6 +44,7 @@ export { respondPermission, respondElicitation } from "./bridge.js";
 export {
   createSession,
   killSession,
+  compactSession,
   setSessionTitle,
   importBundleFromText,
   type ImportOutcome,

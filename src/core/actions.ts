@@ -3,7 +3,7 @@
 
 import { api, importBundle, markSessionKillRequested, pollSessions, tryImportBundleWith409 } from "./api.js";
 import { saveLastCwd } from "./cwd-history.js";
-import { state, markRailDirty, notifyChange } from "./state.js";
+import { state, markRailDirty, notifyChange, setState } from "./state.js";
 
 export interface CreateSessionParams {
   cwd?: string;
@@ -47,6 +47,44 @@ export async function createSession(
   }
   void pollSessions();
   return data ?? {};
+}
+
+// The daemon sends no update at all when it skips a compaction (history
+// unchanged since the last one), so an optimistic phase must expire.
+const COMPACT_ACK_TIMEOUT_MS = 5_000;
+
+export async function compactSession(sessionId: string): Promise<void> {
+  const c = state.current?.sessionId === sessionId ? state.current : null;
+  if (c && !c.compactionPhase) {
+    c.compactionPhase = "running";
+    c.compactionOptimistic = true;
+    notifyChange();
+  }
+  try {
+    await api("/api/compact", {
+      method: "POST",
+      body: JSON.stringify({ sessionId }),
+    });
+  } catch (err) {
+    if (c && c.compactionOptimistic) {
+      c.compactionPhase = undefined;
+      c.compactionOptimistic = undefined;
+      notifyChange();
+    }
+    throw err;
+  }
+  if (c && c.compactionOptimistic) {
+    setTimeout(() => {
+      if (!c.compactionOptimistic) {
+        return;
+      }
+      c.compactionPhase = undefined;
+      c.compactionOptimistic = undefined;
+      setState({
+        banner: { kind: "warn", text: "Nothing new to compact." },
+      });
+    }, COMPACT_ACK_TIMEOUT_MS);
+  }
 }
 
 export async function killSession(sessionId: string): Promise<void> {

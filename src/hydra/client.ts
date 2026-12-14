@@ -277,6 +277,13 @@ export class HydraRestClient {
     );
   }
 
+  async compactSession(sessionId: string): Promise<void> {
+    await this.json(
+      "POST",
+      `/v1/sessions/${encodeURIComponent(sessionId)}/compact`,
+    );
+  }
+
   // null clears back to normal priority — mirrors the daemon's own
   // PATCH contract (also used for rename), which treats null and 0
   // interchangeably as "clear".

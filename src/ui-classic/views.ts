@@ -36,7 +36,6 @@ import {
   cancelProcessingPrompt,
   cancelQueuedPrompt,
   sendCancel,
-  sendCompactCommand,
   sendPrompt,
   sendSetConfigOption,
   sendSetMode,
@@ -131,6 +130,7 @@ import {
 } from "../core/attachments.js";
 import {
   killSession as killSessionAction,
+  compactSession,
   createSession as createSessionAction,
   importBundleFromText,
   setSessionTitle,
@@ -2090,7 +2090,11 @@ function requestCompact(c: ChatState): void {
   if (!confirm("Compact this session's context now? The agent will summarize history and continue from the summary.")) {
     return;
   }
-  sendCompactCommand();
+  void compactSession(c.sessionId).catch((err) => {
+    setState({
+      banner: { kind: "bad", text: "compact failed: " + (err as Error).message },
+    });
+  });
 }
 
 // Navigate to the export endpoint to trigger the browser's native

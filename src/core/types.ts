@@ -717,6 +717,9 @@ export interface ChatState {
   // "converged", which can arrive before or after the terminal swap.
   // Undefined means "not compacting".
   compactionPhase?: "running" | "deferred";
+  // Set while compactionPhase is only our optimistic guess; any daemon
+  // _hydra_compaction update clears it.
+  compactionOptimistic?: boolean;
   // Full config-option snapshot (model/mode/agent plus whatever the
   // agent advertises, e.g. effort). See config_option_update handling
   // in acp.ts. Empty until the first snapshot arrives.

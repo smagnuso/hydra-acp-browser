@@ -294,6 +294,21 @@ export function registerSessionRoutes(
     }
   });
 
+  app.post("/api/compact", async (request, reply) => {
+    const body = (request.body ?? {}) as KillBody;
+    if (!body.sessionId) {
+      reply.code(400).send({ error: "sessionId required" });
+      return;
+    }
+    try {
+      await clientFor(ctx, request).compactSession(body.sessionId);
+      reply.code(202).send({ scheduled: true });
+    } catch (err) {
+      const status = err instanceof HydraRestError ? err.status : 502;
+      reply.code(status).send({ error: (err as Error).message });
+    }
+  });
+
   app.post("/api/sessions", async (request, reply) => {
     const body = (request.body ?? {}) as CreateSessionBody;
     // A remote create's cwd (if any) resolves against the *peer's*
