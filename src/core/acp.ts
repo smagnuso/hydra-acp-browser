@@ -1480,6 +1480,35 @@ function applyResourceLinkImageUpdate(update: AnyRecord): boolean {
   return true;
 }
 
+// The daemon re-queued steers the agent never read before a cancel. Their
+// bubbles are unbound and still "processing", so left alone the cancelled
+// turn_complete would strike them through. Several steers arrive as one
+// prompt: the first bubble tracks it, the rest are settled.
+function rebindRequeuedSteers(
+  messageId: string,
+  eventText: string,
+  enqueuedAt: number | undefined,
+): void {
+  const c = state.current;
+  if (!c) return;
+  const [first, ...rest] = c.promptQueue.filter(
+    (e) =>
+      e.messageId === undefined &&
+      (e.status === "processing" || e.status === "cancelled") &&
+      e.text.length > 0 &&
+      eventText.includes(e.text),
+  );
+  if (!first) return;
+  first.messageId = messageId;
+  first.status = "queued";
+  c.queueByMessageId.set(messageId, first);
+  stampBubbleMessageId(first, enqueuedAt);
+  for (const entry of rest) {
+    entry.status = "done";
+  }
+  notifyChange();
+}
+
 function onPromptQueueAdded(params: AnyRecord): void {
   if (!state.current) return;
   const messageId = typeof params.messageId === "string" ? params.messageId : "";
@@ -1508,6 +1537,10 @@ function onPromptQueueAdded(params: AnyRecord): void {
   // clock at optimistic-send time.
   const enqueuedAt =
     typeof params.enqueuedAt === "number" ? params.enqueuedAt : undefined;
+  if (isOwn && hydraMeta.requeuedSteer === true) {
+    rebindRequeuedSteers(messageId, eventText, enqueuedAt);
+    return;
+  }
   if (isOwn) {
     // Two-pass bind. Pass 1: FIFO among entries genuinely awaiting a
     // bind. This must win over revival: a cancelled straggler from an

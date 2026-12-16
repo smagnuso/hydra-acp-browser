@@ -189,3 +189,36 @@ test("an empty snapshot settles every bound waiting entry", () => {
   // Unbound entries are cancelUnboundQueued's business, not this pass's.
   assert.equal(unbound.status, "queued");
 });
+
+test("a steer re-queued by cancel is not struck through", () => {
+  const c = makeChatState();
+  const steer = {
+    id: "local1",
+    text: "use the data",
+    status: "processing",
+  } as unknown as QueueEntry;
+  c.promptQueue.push(steer);
+  state.current = c;
+
+  handleNotification({
+    method: "hydra-acp/prompt_queue/added",
+    params: {
+      sessionId: "s1",
+      messageId: "m2",
+      originator: { clientId: "me" },
+      prompt: [{ type: "text", text: "use the data" }],
+      position: 1,
+      _meta: { "hydra-acp": { requeuedSteer: true } },
+    },
+  });
+  handleNotification(
+    frame({ sessionUpdate: "turn_complete", stopReason: "cancelled" }),
+  );
+  assert.equal(steer.status, "queued");
+
+  handleNotification({
+    method: "hydra-acp/prompt_queue/removed",
+    params: { sessionId: "s1", messageId: "m2", reason: "started" },
+  });
+  assert.equal(steer.status, "processing");
+});
