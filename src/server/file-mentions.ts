@@ -1,7 +1,7 @@
 import { stat, realpath } from "node:fs/promises";
-import { relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { PathScopeError, resolveScopedPath } from "./routes-files.js";
-import { isEditedPath } from "./session-files.js";
+import { isEditedPath, recordEditedPath } from "./session-files.js";
 
 export interface FileMention {
   raw: string;
@@ -32,6 +32,8 @@ const TOKEN_RE = /[A-Za-z0-9_@./+#-]{2,}(?::\d+){0,2}/g;
 // real ":line" suffix on the result, since it matches the LAST eligible
 // colon, never the drive letter's.
 const WINDOWS_ABS_TOKEN_RE = /[A-Za-z]:[\\/][^\s"'<>|]{1,510}/g;
+// Taken whole, so `raw` equals the URL of an authored [text](file://...) link.
+const FILE_URI_RE = /file:\/\/[^\s"'`<>()[\]]+/gi;
 const LINE_SUFFIX_RE = /^(.+?)(?::(\d+))(?::\d+)?$/;
 // GitHub-style fragment, the form the file-links skill tells agents to
 // emit and the TUI already parses (cli's screen.ts:5096). Matching is
@@ -54,6 +56,12 @@ function qualifies(path: string): boolean {
 
 export function extractCandidates(text: string): Candidate[] {
   const out: Candidate[] = [];
+  for (const m of text.matchAll(FILE_URI_RE)) {
+    const candidate = parseFileUri(m[0].replace(TRAILING_PUNCT_RE, ""));
+    if (candidate) out.push(candidate);
+  }
+  // Otherwise the scans below would also match fragments of each URI.
+  text = text.replace(FILE_URI_RE, " ");
   for (const m of text.matchAll(TOKEN_RE)) {
     const token = m[0].replace(TRAILING_PUNCT_RE, "");
     const candidate = parseCandidate(token);
@@ -65,6 +73,18 @@ export function extractCandidates(text: string): Candidate[] {
     if (candidate) out.push(candidate);
   }
   return out;
+}
+
+function parseFileUri(uri: string): Candidate | null {
+  const candidate = parseCandidate(uri.slice("file://".length).replace(/^[^/]*/, ""));
+  if (!candidate) return null;
+  let path = candidate.path;
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // A literal "%" in an unencoded path.
+  }
+  return { ...candidate, raw: uri, path: path.replace(/^\/(?=[A-Za-z]:)/, "") };
 }
 
 function parseCandidate(token: string): Candidate | null {
@@ -187,11 +207,7 @@ export function contentToText(content: unknown): string {
   return "";
 }
 
-// Candidates that resolve to a real file inside the session's cwd. Both
-// relative and absolute mentions go through resolveScopedPath, which
-// treats an absolute input as itself and joins a relative one against
-// cwd, then rejects anything that escapes the tree — so an absolute path
-// pointing elsewhere on the daemon's host is never linkable.
+// Candidates from agent message text that resolve to a real, openable file.
 export async function findFileMentions(
   sessionId: string,
   cwd: string,
@@ -232,10 +248,8 @@ export async function findFileMentions(
 
 // The path the viewer should open, or null when this candidate isn't
 // linkable. Relative to cwd for a file inside the project; absolute for
-// one outside it that this session edited, which the read route permits
-// by the same allowlist (session-files.ts). Without that second case a
-// prose mention of a file would go unlinked while the edit block for
-// that exact same file was clickable.
+// one outside it that the agent named by full path or this session edited,
+// which the read route permits by the same allowlist (session-files.ts).
 async function resolveForViewer(
   sessionId: string,
   cwd: string,
@@ -251,8 +265,13 @@ async function resolveForViewer(
     // relative mention like ../scan.md is checked as the file the reader
     // actually meant.
     const abs = resolve(cwdReal, path);
-    if (!(await isEditedPath(sessionId, abs))) return null;
-    return (await isReadableFile(abs)) ? abs : null;
+    // A full path the agent wrote is openable wherever it is; a relative one
+    // that escapes the cwd still needs the session to have edited the file.
+    const named = isAbsolute(path);
+    if (!named && !(await isEditedPath(sessionId, abs))) return null;
+    if (!(await isReadableFile(abs))) return null;
+    if (named) recordEditedPath(sessionId, abs);
+    return abs;
   }
   if (!(await isReadableFile(real))) return null;
   const rel = relative(cwdReal, real);

@@ -154,10 +154,8 @@ test("a confirmed path is still not linked inside a fenced block", () => {
   assert.doesNotMatch(md("```\n[x](src/foo.ts#L42)\n```"), /file-link/);
 });
 
-test("a file:// URL is not confirmable, so it does not link", () => {
-  // The server's tokenizer splits on ":", so a file:// URL never matches
-  // a mention key. Known gap; agents emitting these get plain text.
-  assert.doesNotMatch(md("[x](file:///abs/foo.ts#L7)"), /file-link/);
+test("an unconfirmed file:// URL does not link", () => {
+  assert.doesNotMatch(renderMarkdown("[x](file:///abs/foo.ts#L7)", new Map()), /file-link/);
 });
 
 test("real web links are untouched, #L fragment or not", () => {

@@ -1,4 +1,4 @@
-// Paths a session has actually edited, so the Files API can show you a
+// Paths a session has edited, or its agent has named in full, so the Files API can show you a
 // file the agent just changed even when it sits outside the session's
 // cwd (a sibling repo, a parent directory, a /tmp scratch file). Agents
 // do this constantly: one real session's cwd was .../hydra-acp/cli while
@@ -9,7 +9,8 @@
 // browser holding the per-host authkey, so unscoping it outright would
 // turn the same endpoint into "read any file the daemon can", which
 // includes ~/.ssh and the daemon's own auth token. A file only lands
-// here because this session was observed editing it.
+// here because this session was observed editing it, or its agent wrote
+// the full path in a reply (file-mentions.ts).
 //
 // Its own module, mirroring session-visibility.ts, because ws-bridge.ts
 // writes it while routes-files.ts reads it.

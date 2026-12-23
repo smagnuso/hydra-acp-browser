@@ -234,6 +234,11 @@ function inlineMd(s: string, mentions?: Map<string, FileMention>): string {
         );
       }
     }
+    // A browser can't follow file://, so show the path instead of raw markdown.
+    if (/^file:\/\//i.test(url)) {
+      const path = url.slice("file://".length).replace(/^[^/]*/, "");
+      return `${text} (<code>${path}</code>)`;
+    }
     if (!/^(https?:\/\/|\/|\.)/i.test(url)) {
       return `[${text}](${url})`;
     }

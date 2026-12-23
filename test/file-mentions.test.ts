@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractCandidates, findFileMentions } from "../src/server/file-mentions.js";
-import { _reset, recordEditedPath } from "../src/server/session-files.js";
+import { _reset, recordEditedPath, isEditedPath } from "../src/server/session-files.js";
 
 // realpath.native for the same reason test/files.test.ts does it: the
 // production path resolves before comparing, so an unresolved fixture
@@ -51,11 +51,18 @@ test("an absolute path inside cwd resolves to the same relative path", async () 
   }
 });
 
-test("an absolute path outside cwd is refused", async () => {
+test("an absolute path outside cwd becomes openable for that session only", async () => {
   const { cwd, cleanup } = makeRoot();
+  const outside = join(cwd, "..", `named-${process.pid}.md`);
   try {
-    assert.deepEqual(await findFileMentions("s1", cwd, "look at /etc/passwd please"), []);
+    writeFileSync(outside, "hi\n");
+    _reset();
+    const m = await findFileMentions("s1", cwd, `look at ${outside} please`);
+    assert.equal(m.length, 1);
+    assert.equal(await isEditedPath("s1", outside), true);
+    assert.equal(await isEditedPath("other", outside), false);
   } finally {
+    rmSync(outside, { force: true });
     cleanup();
   }
 });
@@ -174,22 +181,21 @@ test("sentence punctuation after a #L fragment is trimmed", async () => {
   }
 });
 
-test("a prose mention outside cwd links only if the session edited it", async () => {
-  // Otherwise an edit block for a file would be clickable while the
-  // agent's own sentence about that same file was not.
+test("a relative mention outside cwd links only if the session edited it", async () => {
   const { cwd, cleanup } = makeRoot();
-  const outside = join(cwd, "..", `sibling-${process.pid}.md`);
+  const name = `sibling-${process.pid}.md`;
+  const outside = join(cwd, "..", name);
   try {
     writeFileSync(outside, "hi\n");
     _reset();
-    assert.deepEqual(await findFileMentions("s1", cwd, `see ${outside} now`), []);
+    assert.deepEqual(await findFileMentions("s1", cwd, `see ../${name} now`), []);
     recordEditedPath("s1", outside);
-    const m = await findFileMentions("s1", cwd, `see ${outside} now`);
+    const m = await findFileMentions("s1", cwd, `see ../${name} now`);
     assert.equal(m.length, 1);
     // Absolute, since it can't be expressed relative to the cwd.
     assert.equal(m[0]!.relPath, realpathSync.native(outside));
     // Still scoped per session.
-    assert.deepEqual(await findFileMentions("other", cwd, `see ${outside} now`), []);
+    assert.deepEqual(await findFileMentions("other", cwd, `see ../${name} now`), []);
   } finally {
     rmSync(outside, { force: true });
     cleanup();
@@ -205,7 +211,7 @@ test("an edited-path allowance does not extend to its neighbours", async () => {
     writeFileSync(neighbour, "nope\n");
     _reset();
     recordEditedPath("s1", outside);
-    assert.deepEqual(await findFileMentions("s1", cwd, `see ${neighbour} now`), []);
+    assert.deepEqual(await findFileMentions("s1", cwd, `see ../sibling-no-${process.pid}.md now`), []);
   } finally {
     rmSync(outside, { force: true });
     rmSync(neighbour, { force: true });
